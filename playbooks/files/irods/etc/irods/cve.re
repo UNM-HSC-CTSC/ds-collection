@@ -252,14 +252,20 @@ pep_api_data_obj_unlink_pre(*Instance, *Comm, *DataObjUnlinkInp) {
 }
 
 
-# The `rcExecRuleExpression` API is vulnerable to direct NATIVE_PROT client
+# The `rcExecRuleExpression` API is vulnerable to client payloads which are then
+# run by the iRODS Delay Server (iRODS Security Alert 20261205.delay).
+#
+# The `rcExecRuleExpression` API is also vulnerable to direct NATIVE_PROT client
 # payloads of Python code to be run on the iRODS Server when the iRODS Python
-# Rule Engine Plugin is installed. This restricts the API to rodsadmin users.
+# Rule Engine Plugin is installed. (Fixed in iRODS 5.1.0.)
 #
-# Ported from upstream cyverse/ds-collection commit cb05b28 ("implemented rule
-# execution security patch").
+# This restricts the API to rodsadmin users, which prevents both.
 #
-# This can be removed after upgrading to iRODS 5.1.0.
+# Ported from upstream cyverse/ds-collection commits cb05b28 ("implemented rule
+# execution security patch") and 3a43c92 ("iRODS Security Alert 20261205.delay
+# patch").
+#
+# This can be removed after upgrading to iRODS 5.1.1.
 #
 # Parameters:
 #  Instance  (string) unused
@@ -323,6 +329,42 @@ pep_api_reg_data_obj_pre(*Instance, *Comm, *DataObjInfo, *OUT_DATA_OBJ_INFO) {
 
 		writeLine('serverLog', *msg);
 		failmsg(-169000, 'rcRegDataObj is not allowed');
+	}
+}
+
+
+# The `rcStructFileExtract` API is vulnerable to raw packstruct payloads that
+# can extract submitted files to any location with write permission on the iRODS
+# Server. This blocks the API call for users that aren't proxying through a
+# rodsadmin account.
+#
+# Ported from upstream cyverse/ds-collection commit 5ca7def ("Patched iRODS
+# Security Alert - 20261130.structfileextract").
+#
+# This can be removed after upgrading to 5.1.1.
+#
+# Parameters:
+#  Instance          (string) unused
+#  Comm              (`KeyValuePair_PI`) information related to the session
+#  StructFileOprInp  (`KeyValuePair_PI`) unused
+#
+# Error Codes:
+#  -169000 (SYS_NOT_ALLOWED)
+#
+pep_api_struct_file_extract_pre(*Instance, *Comm, *StructFileOprInp) {
+	*proxyUser = *Comm.proxy_user_name;
+	*proxyZone = *Comm.proxy_rods_zone;
+
+	foreach(*row in SELECT USER_TYPE where USER_NAME = '*proxyUser' and USER_ZONE = '*proxyZone') {
+		*userType= *row.USER_TYPE;
+	}
+
+	if ("rodsadmin" != *userType) {
+		*msg = 'pep_api_struct_file_extract_pre: prevented [*proxyUser#*proxyZone] from directly'
+			++ ' extracting a structfile';
+
+		writeLine('serverLog', *msg);
+		failmsg(-169000, 'rcStructFileExtract is not allowed');  # SYS_NOT_ALLOWED
 	}
 }
 
